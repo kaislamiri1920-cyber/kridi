@@ -131,6 +131,12 @@ create policy shops_select on public.shops for select using (owner = auth.uid())
 drop policy if exists shops_update on public.shops;
 create policy shops_update on public.shops for update using (owner = auth.uid()) with check (owner = auth.uid());
 
+-- Table privileges for signed-in users (RLS above still limits them to their own rows).
+grant usage on schema public to authenticated;
+grant select on public.shops to authenticated;
+grant select, insert, update, delete on public.customers, public.transactions to authenticated;
+grant execute on function public.my_shop_id(), public.shop_is_pro(uuid) to authenticated;
+
 -- Users may only edit their shop's name/phone — never plan or plan_until.
 revoke update on public.shops from authenticated, anon;
 grant  update (name, phone) on public.shops to authenticated;

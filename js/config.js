@@ -4,8 +4,9 @@
 //  If they stay empty, the app runs in DEMO mode (data kept on this device only).
 // =====================================================================
 
-export const SUPABASE_URL = '';        // e.g. 'https://abcdefgh.supabase.co'
-export const SUPABASE_ANON_KEY = '';   // the "anon public" key (safe to publish; security is done by RLS)
+export const SUPABASE_URL = 'https://zwgxmtnajzloopbttjhc.supabase.co';
+// Publishable key — safe to publish; data security is enforced by Row Level Security in the database.
+export const SUPABASE_ANON_KEY = 'sb_publishable_NMSmFTx_D0y2LEZEheubNQ_3Q5w8ECL';
 
 // Your WhatsApp number (the seller) — shops contact you here to upgrade to Pro.
 // International format without "+", e.g. '21698123456'
