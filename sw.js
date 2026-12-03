@@ -1,6 +1,6 @@
 // Kridi — service worker: makes the app open and work without internet.
 // Bump VERSION on every release so phones pick up the new files.
-const VERSION = 'kridi-v1.0.0';
+const VERSION = 'kridi-v1.1.0';
 const SHELL = [
   './', './index.html', './css/app.css',
   './js/app.js', './js/store.js', './js/i18n.js', './js/config.js',

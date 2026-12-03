@@ -54,7 +54,23 @@ export const SELLER_WHATSAPP = '216XXXXXXXX';   // noumrouk enti, bech l'3attari
 4. Tfi l'internet, zid kridi, w ba3d chaghel l'internet: l'data titba3eth wa7adha.
 5. Bech tsabbet l'app kima app 3adiya: fi Chrome → ⋮ → **Ajouter à l'écran d'accueil** (walla **Installer l'application**).
 
-## 5. Kifeh tbi3 Pro
+## 5. Page admin (l'a7sen)
+
+Odkhel l **https://kaislamiri1920-cyber.github.io/kridi/admin.html** b nafs l'compte mte3ek fel app.
+- Tchouf l'7wanet lkol: 9adech 3and kol wa7ed 7rafa, akher marra khdem, w 9adech khallsek.
+- **Activer Pro / Prolonger**: tikhtar 1, 3, 6 walla 12 chhar, tekteb l'mablagh elli 9bedtou w kifeh (D17, virement, Flouci, cash), w tenzel Confirmer. Ken l'Pro mazal mechi, l'chhourat yetzadou 3la a5er date.
+- **À renouveler**: l'7wanet elli l'Pro mte3hom bech youfa fi 7 ayyem walla wfa. Ab3ath-lhom WhatsApp.
+- **Paiements**: l'historique ta3 kol flous 9bedtha.
+
+Ma ynajem yod5lha 7ad ken l'comptes elli fi table `admins`. Bech tzid admin (marra wa7da, fel SQL Editor):
+
+```sql
+insert into public.admins (user_id)
+select id from auth.users where email = 'email-mte3ek@gmail.com'
+returning user_id;
+```
+
+## 6. Kifeh tbi3 Pro (b SQL, ken l'page admin ma t7elletch)
 
 1. L'3attar yenzel **Fa3el Pro** → yousslek message WhatsApp fih l'email ta3ou.
 2. Ykhallsek (D17, Flouci, virement, cash).
@@ -73,13 +89,13 @@ from shops s join auth.users u on u.id = s.owner
 order by s.created_at desc;
 ```
 
-## 6. Kifeh tbaddel l'app ba3d
+## 7. Kifeh tbaddel l'app ba3d
 
 1. Baddel l'fichiers.
 2. Zid wa7ed fel version: `VERSION` fi `sw.js` w `APP_VERSION` fi `js/config.js` (mathalan `1.0.1`).
 3. Push 3al GitHub. Les telifounet yekhdhou l'version jdida wa9t elli y7ellou l'app.
 
-## 7. Wa9tech tkhalles?
+## 8. Wa9tech tkhalles?
 
 - Supabase bleech: 50 000 utilisateur actif fel chhar w 500 MB base de données. Hedha yekfi l'alef w zayed ta3 7wanet.
 - GitHub Pages bleech.

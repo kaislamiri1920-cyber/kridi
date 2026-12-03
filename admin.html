@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#111827">
+  <title>Kridi Admin</title>
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/app.css">
+  <style>
+    .app { max-width: 760px; }
+    .topbar { background: #111827; }
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    @media (min-width: 640px) { .stats { grid-template-columns: repeat(4, 1fr); } }
+    .shop { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 16px; margin: 0 14px 10px; }
+    .shop-head { display: flex; align-items: center; gap: 10px; }
+    .shop-head .main { flex: 1; min-width: 0; }
+    .shop-head .title { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .shop-head .sub { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .badge { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 99px; white-space: nowrap; }
+    .badge.pro { background: #ccfbf1; color: #115e59; }
+    .badge.free { background: #f3f4f6; color: #4b5563; }
+    .badge.expired { background: #fef2f2; color: #b91c1c; }
+    .badge.soon { background: #fffbeb; color: #b45309; }
+    .meta-row { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: 13px; margin: 10px 0 12px; }
+    .meta-row b { color: var(--text); font-weight: 600; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .actions button, .actions a { padding: 9px 14px; border-radius: 10px; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; gap: 6px; }
+    .actions svg { width: 16px; height: 16px; }
+    .a-pro { background: var(--brand); color: #fff; }
+    .a-wa { background: #e7f8ee; color: #128c4b; }
+    .a-cancel { background: var(--red-50); color: var(--red); }
+    .tabbar { display: flex; gap: 8px; padding: 0 14px 10px; }
+    .pay-row { display: flex; gap: 10px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--card); }
+    .pay-row:last-child { border-bottom: 0; }
+    .pay-row .main { flex: 1; min-width: 0; }
+    .pay-row small { color: var(--muted); display: block; font-size: 12.5px; }
+    .months { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .months button { padding: 12px 0; border-radius: 10px; background: var(--bg); font-weight: 700; border: 2px solid transparent; }
+    .months button.on { border-color: var(--brand); background: var(--brand-50); color: var(--brand-700); }
+    select.input { appearance: auto; }
+    .denied { text-align: center; padding: 80px 24px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div id="app" class="app"><div class="splash"><img src="icons/icon-192.png" alt="" width="64" height="64"></div></div>
+  <div class="sheet-backdrop" id="sheetBackdrop"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script type="module">
+import { SUPABASE_URL, SUPABASE_ANON_KEY, PRO_PRICE_DT, PRO_YEAR_PRICE_DT } from './js/config.js';
+
+// ---------------------------------------------------------------- helpers
+const $ = (s, r = document) => r.querySelector(s);
+const app = $('#app');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (n) => (Math.round((Number(n) || 0) * 1000) / 1000).toFixed(3);
+const day = (iso) => iso ? new Date(iso).toLocaleDateString('fr-TN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+const ago = (iso) => { if (!iso) return 'jamais'; const d = Math.floor((Date.now() - new Date(iso)) / 864e5); return d <= 0 ? "aujourd'hui" : `il y a ${d} j`; };
+const today = () => new Date().toISOString().slice(0, 10);
+const svg = (p) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const I = {
+  star: svg('<path d="m12 3 2.7 5.6 6.3.9-4.5 4.4 1 6.1L12 17l-5.5 3 1-6.1L3 9.5l6.3-.9z"/>'),
+  wa: svg('<path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.5L3 21l2-5.6A8.4 8.4 0 1 1 21 11.5z"/>'),
+  x: svg('<path d="M18 6 6 18M6 6l12 12"/>'),
+  search: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
+  refresh: svg('<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>'),
+  logout: svg('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>'),
+};
+let tt; function toast(m) { const el = $('#toast'); el.textContent = m; el.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => el.classList.remove('show'), 2600); }
+function normPhone(p) { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('00')) d = d.slice(2); if (d.length === 8) d = '216' + d; return d; }
+
+const backdrop = $('#sheetBackdrop'), sheet = $('#sheet');
+function openSheet(html, mount) { sheet.innerHTML = `<div class="grip"></div>${html}`; backdrop.classList.add('show'); mount && mount(sheet); }
+function closeSheet() { backdrop.classList.remove('show'); }
+backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeSheet(); });
+
+// ---------------------------------------------------------------- state
+let sb, shops = [], payments = [], tab = 'shops', filter = 'all', query = '';
+
+function planState(s) {
+  if (s.plan !== 'pro') return { cls: 'free', label: 'Gratuit', active: false };
+  if (s.plan_until && s.plan_until < today()) return { cls: 'expired', label: 'Pro expiré', active: false };
+  const left = s.plan_until ? Math.ceil((new Date(s.plan_until) - new Date(today())) / 864e5) : 9999;
+  if (left <= 7) return { cls: 'soon', label: `Pro · ${left} j`, active: true, soon: true };
+  return { cls: 'pro', label: `Pro → ${day(s.plan_until)}`, active: true };
+}
+
+// ---------------------------------------------------------------- auth
+function renderLogin(msg = '') {
+  app.innerHTML = `<div class="auth">
+    <div class="brand"><img src="icons/icon-192.png" alt=""><h1>Kridi Admin</h1><p>Espace vendeur</p></div>
+    <div class="card"><form id="lf" novalidate>
+      <div class="field"><label>Email</label><input class="input" name="email" type="email" autocomplete="email" required></div>
+      <div class="field"><label>Mot de passe</label><input class="input" name="password" type="password" autocomplete="current-password" required></div>
+      <button class="btn btn-primary" type="submit">Se connecter</button>
+      ${msg ? `<p style="color:var(--red);margin-top:12px;text-align:center">${esc(msg)}</p>` : ''}
+    </form></div></div>`;
+  $('#lf').onsubmit = async (e) => {
+    e.preventDefault();
+    const b = e.target.querySelector('button'); b.disabled = true;
+    const { error } = await sb.auth.signInWithPassword({ email: e.target.email.value.trim(), password: e.target.password.value });
+    b.disabled = false;
+    if (error) return renderLogin(/invalid/i.test(error.message) ? 'Email ou mot de passe incorrect' : error.message);
+    start();
+  };
+}
+
+async function start() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return renderLogin();
+  const { data: ok, error } = await sb.rpc('is_admin');
+  if (error || !ok) {
+    app.innerHTML = `<div class="denied"><h2 style="color:var(--text);margin-bottom:8px">Accès refusé</h2>
+      <p>Ce compte (${esc(session.user.email)}) n'est pas administrateur.</p>
+      <button class="btn btn-ghost" style="width:auto;margin:20px auto 0;padding:12px 20px" id="lo">Se déconnecter</button></div>`;
+    $('#lo').onclick = async () => { await sb.auth.signOut(); renderLogin(); };
+    return;
+  }
+  await load();
+}
+
+async function load() {
+  const [a, b] = await Promise.all([sb.rpc('admin_list_shops'), sb.rpc('admin_list_payments', { p_limit: 500 })]);
+  if (a.error || b.error) { toast((a.error || b.error).message); return; }
+  shops = a.data; payments = b.data;
+  render();
+}
+
+// ---------------------------------------------------------------- main view
+function render() {
+  const monthStart = today().slice(0, 8) + '01';
+  const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
+  const real = payments.filter((p) => p.method !== 'cancel');
+  const revMonth = real.filter((p) => p.created_at.slice(0, 10) >= monthStart).reduce((s, p) => s + Number(p.amount), 0);
+  const revTotal = real.reduce((s, p) => s + Number(p.amount), 0);
+  const proCount = shops.filter((s) => planState(s).active).length;
+  const newWeek = shops.filter((s) => s.created_at >= weekAgo).length;
+
+  app.innerHTML = `
+    <header class="topbar"><h1>Kridi Admin</h1>
+      <button class="icon-btn" id="rf" aria-label="Rafraîchir">${I.refresh}</button>
+      <button class="icon-btn" id="lo" aria-label="Déconnexion">${I.logout}</button></header>
+    <div class="stats">
+      <div class="stat"><small>Magasins</small><b class="num">${shops.length}</b></div>
+      <div class="stat"><small>Pro actifs</small><b class="num ok">${proCount}</b></div>
+      <div class="stat"><small>Encaissé ce mois</small><b class="num">${fmt(revMonth)}</b> <small style="display:inline">DT</small></div>
+      <div class="stat"><small>Total encaissé</small><b class="num">${fmt(revTotal)}</b> <small style="display:inline">DT</small></div>
+    </div>
+    <div style="padding:0 14px 6px;color:var(--muted);font-size:13px">+${newWeek} nouveaux magasins cette semaine</div>
+    <div class="tabbar">
+      <button class="chip ${tab === 'shops' ? 'on' : ''}" data-tab="shops">Magasins</button>
+      <button class="chip ${tab === 'payments' ? 'on' : ''}" data-tab="payments">Paiements</button>
+    </div>
+    <div id="body"></div>`;
+  $('#rf').onclick = () => load().then(() => toast('À jour'));
+  $('#lo').onclick = async () => { await sb.auth.signOut(); renderLogin(); };
+  app.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { tab = b.dataset.tab; render(); }));
+  tab === 'shops' ? renderShops() : renderPayments();
+}
+
+function renderShops() {
+  const body = $('#body');
+  body.innerHTML = `
+    <div style="padding:0 14px">
+      <label class="searchbox">${I.search}<input id="q" type="search" placeholder="Nom, email ou téléphone…" value="${esc(query)}"></label>
+      <div class="chips" id="chips"></div>
+    </div>
+    <div id="list" style="padding:6px 0 40px"></div>`;
+  $('#q').oninput = (e) => { query = e.target.value; list(); };
+  list();
+}
+
+function list() {
+  const counts = {
+    all: shops.length,
+    pro: shops.filter((s) => planState(s).active).length,
+    soon: shops.filter((s) => planState(s).soon || planState(s).cls === 'expired').length,
+    free: shops.filter((s) => !planState(s).active).length,
+  };
+  const chip = (k, l) => `<button class="chip ${filter === k ? 'on' : ''}" data-f="${k}">${l}<span class="count">${counts[k]}</span></button>`;
+  $('#chips').innerHTML = chip('all', 'Tous') + chip('pro', 'Pro') + chip('soon', 'À renouveler') + chip('free', 'Gratuit');
+  $('#chips').querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { filter = b.dataset.f; list(); }));
+
+  const q = query.trim().toLowerCase();
+  const rows = shops.filter((s) => {
+    const p = planState(s);
+    if (filter === 'pro' && !p.active) return false;
+    if (filter === 'free' && p.active) return false;
+    if (filter === 'soon' && !(p.soon || p.cls === 'expired')) return false;
+    return !q || [s.name, s.email, s.phone].some((v) => String(v || '').toLowerCase().includes(q));
+  });
+  const el = $('#list');
+  if (!rows.length) { el.innerHTML = `<div class="empty">Aucun magasin</div>`; return; }
+  el.innerHTML = rows.map((s) => {
+    const p = planState(s);
+    const wa = normPhone(s.phone);
+    return `<div class="shop">
+      <div class="shop-head"><div class="avatar">${esc((s.name || '?').trim().charAt(0).toUpperCase() || '?')}</div>
+        <div class="main"><div class="title">${esc(s.name || '(sans nom)')}</div><div class="sub">${esc(s.email)}${s.phone ? ' · ' + esc(s.phone) : ''}</div></div>
+        <span class="badge ${p.cls}">${esc(p.label)}</span></div>
+      <div class="meta-row">
+        <span>Clients <b>${s.customers}</b></span><span>Opérations <b>${s.tx_count}</b></span>
+        <span>Activité <b>${ago(s.last_tx || s.last_sign_in)}</b></span><span>Inscrit <b>${day(s.created_at)}</b></span>
+        <span>Payé <b>${fmt(s.paid_total)} DT</b></span>
+      </div>
+      <div class="actions">
+        <button class="a-pro" data-pro="${s.shop_id}">${I.star}${p.active ? 'Prolonger' : 'Activer Pro'}</button>
+        ${wa ? `<a class="a-wa" href="https://wa.me/${wa}" target="_blank" rel="noopener">${I.wa}WhatsApp</a>` : ''}
+        ${p.active ? `<button class="a-cancel" data-cancel="${s.shop_id}">${I.x}Annuler Pro</button>` : ''}
+      </div></div>`;
+  }).join('');
+  el.querySelectorAll('[data-pro]').forEach((b) => (b.onclick = () => proSheet(shops.find((s) => s.shop_id === b.dataset.pro))));
+  el.querySelectorAll('[data-cancel]').forEach((b) => (b.onclick = () => cancelSheet(shops.find((s) => s.shop_id === b.dataset.cancel))));
+}
+
+function priceFor(m) { return m === 12 ? PRO_YEAR_PRICE_DT : m * PRO_PRICE_DT; }
+
+function proSheet(s) {
+  let months = 1;
+  openSheet(`<h2>Pro pour ${esc(s.name || s.email)}</h2>
+    <p class="desc">${esc(s.email)} · actuellement : ${esc(planState(s).label)}</p>
+    <div class="field"><label>Durée</label><div class="months">
+      ${[1, 3, 6, 12].map((m) => `<button type="button" data-m="${m}" class="${m === 1 ? 'on' : ''}">${m} mois</button>`).join('')}</div></div>
+    <div class="field"><label>Montant reçu (DT)</label><input class="input num" id="amt" inputmode="decimal" value="${priceFor(1)}" style="text-align:left"></div>
+    <div class="field"><label>Moyen de paiement</label><select class="input" id="mth">
+      <option value="d17">D17</option><option value="virement">Virement BNA</option><option value="flouci">Flouci</option>
+      <option value="cash">Espèces</option><option value="other">Autre</option><option value="">Offert (gratuit)</option></select></div>
+    <div class="field"><label>Note <em>(optionnel — ex. référence D17)</em></label><input class="input" id="note" maxlength="300"></div>
+    <div class="btn-row"><button class="btn btn-ghost" data-close>Annuler</button><button class="btn btn-primary" data-ok>Confirmer</button></div>`, (el) => {
+    el.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => {
+      months = Number(b.dataset.m);
+      el.querySelectorAll('[data-m]').forEach((x) => x.classList.toggle('on', x === b));
+      el.querySelector('#amt').value = priceFor(months);
+    }));
+    el.querySelector('#mth').onchange = (e) => { if (!e.target.value) el.querySelector('#amt').value = 0; };
+    el.querySelector('[data-close]').onclick = closeSheet;
+    el.querySelector('[data-ok]').onclick = async (e) => {
+      const amount = parseFloat(String(el.querySelector('#amt').value).replace(',', '.')) || 0;
+      if (amount < 0) return toast('Montant invalide');
+      e.target.disabled = true;
+      const { data, error } = await sb.rpc('admin_add_pro', {
+        p_shop: s.shop_id, p_months: months, p_amount: amount,
+        p_method: el.querySelector('#mth').value, p_note: el.querySelector('#note').value.trim(),
+      });
+      e.target.disabled = false;
+      if (error) return toast(error.message);
+      closeSheet(); toast(`Pro actif jusqu'au ${day(data)}`);
+      load();
+    };
+  });
+}
+
+function cancelSheet(s) {
+  openSheet(`<h2>Annuler Pro ?</h2><p class="desc">${esc(s.name || s.email)} repassera en gratuit immédiatement.</p>
+    <div class="field"><label>Raison <em>(optionnel)</em></label><input class="input" id="why" maxlength="300"></div>
+    <div class="btn-row"><button class="btn btn-ghost" data-close>Retour</button><button class="btn btn-danger" data-ok>Annuler Pro</button></div>`, (el) => {
+    el.querySelector('[data-close]').onclick = closeSheet;
+    el.querySelector('[data-ok]').onclick = async () => {
+      const { error } = await sb.rpc('admin_cancel_pro', { p_shop: s.shop_id, p_note: el.querySelector('#why').value.trim() || 'annulé' });
+      if (error) return toast(error.message);
+      closeSheet(); toast('Pro annulé'); load();
+    };
+  });
+}
+
+function renderPayments() {
+  const label = { d17: 'D17', virement: 'Virement', flouci: 'Flouci', cash: 'Espèces', other: 'Autre', '': 'Offert', cancel: 'Annulation' };
+  $('#body').innerHTML = payments.length
+    ? `<div class="group" style="margin-top:0">${payments.map((p) => `<div class="pay-row">
+        <div class="main"><b>${esc(p.shop_name || '—')}</b><small>${day(p.created_at)} · ${esc(label[p.method] ?? p.method)}${p.method !== 'cancel' ? ` · ${p.months} mois → ${day(p.plan_until)}` : ''}${p.note ? ' · ' + esc(p.note) : ''}</small></div>
+        <span class="amount ${p.method === 'cancel' ? 'owe' : 'ok'} num">${p.method === 'cancel' ? '—' : fmt(p.amount)}</span></div>`).join('')}</div>`
+    : `<div class="empty">Aucun paiement enregistré</div>`;
+}
+
+// ---------------------------------------------------------------- boot
+(async () => {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) { app.innerHTML = '<div class="denied">Supabase non configuré (js/config.js)</div>'; return; }
+  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+  sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'kridi-admin-auth' } });
+  start();
+})();
+</script>
+</body>
+</html>
