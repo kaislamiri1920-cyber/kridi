@@ -2,6 +2,9 @@
 
 Hedha l'guide bech t7ot l'app 3al internet b base de données 7a9i9iya, bech kol 3attar ya3mel compte w l'data mte3ou tetkhabba w ma tedhi3ch. Kol chay **bleech** fel bidaya.
 
+> ✅ **Deja ma3moul (3 décembre 2026):** l'projet Supabase `kridi` (Europe) tsna3, `schema.sql` tlanca, l'confirmation ta3 l'email mtfiya, l'Site URL m7otout, l'mafatii7 m7outin fi `js/config.js`, w l'app khadma 3la **https://kaislamiri1920-cyber.github.io/kridi/**.
+> **Ma b9a ken:** t7ot noumrouk fi `SELLER_WHATSAPP` (js/config.js). L'guide hedha ynaf3ek ken t7eb ta3awed kol chay men jdid walla tfahem kifeh mrakba.
+
 ---
 
 ## 1. Asna3 l'base de données (Supabase) — 10 d9aye9
