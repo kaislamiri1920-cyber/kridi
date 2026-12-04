@@ -2,7 +2,7 @@
 //  Kridi — main application
 // =====================================================================
 import { SUPABASE_URL, SUPABASE_ANON_KEY, SELLER_WHATSAPP, FREE_CUSTOMER_LIMIT,
-         PRO_PRICE_DT, LATE_DAYS, APP_VERSION } from './config.js';
+         PRO_PRICE_DT, PRO_YEAR_PRICE_DT, LATE_DAYS, APP_VERSION } from './config.js';
 import { t, getLang, setLang, applyDir, locale } from './i18n.js';
 import { Store } from './store.js';
 
@@ -566,15 +566,59 @@ function editShop() {
   });
 }
 
+export const refCode = (shopId) => 'KR-' + String(shopId || '').replace(/-/g, '').slice(0, 6).toUpperCase();
+const fmtRib = (r) => { const d = String(r || '').replace(/\D/g, ''); return d.length === 20 ? `${d.slice(0, 2)} ${d.slice(2, 5)} ${d.slice(5, 18)} ${d.slice(18)}` : String(r || ''); };
+
+async function copyText(text, btn) {
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (_) {} ta.remove(); }
+  if (btn) { const old = btn.textContent; btn.textContent = t('copied'); setTimeout(() => (btn.textContent = old), 1500); }
+}
+
 function showUpgrade(limitReached = false) {
+  const st = store.settings || {};
+  const rib = String(st.pay_rib || '').trim();
+  const d17 = String(st.pay_d17 || '').trim();
+  const hasPay = !!(rib || d17);
+  const ref = refCode(store.shop?.id);
+  let months = 1;
+  const price = () => (months === 12 ? PRO_YEAR_PRICE_DT : PRO_PRICE_DT);
+  const box = (title, value, copyVal) => `<div style="background:var(--bg);border-radius:12px;padding:12px 14px;margin-top:8px;display:flex;align-items:center;gap:10px">
+      <div style="flex:1;min-width:0"><small style="color:var(--muted);display:block">${esc(title)}</small><b class="num" style="font-size:17px;word-break:break-all">${esc(value)}</b></div>
+      <button type="button" class="chip" data-copy="${esc(copyVal)}">${t('copy')}</button></div>`;
+
   openSheet(`<h2>⭐ Kridi Pro</h2>
     ${limitReached ? `<p class="desc" style="color:var(--amber)">${t('freeLimit', { n: FREE_CUSTOMER_LIMIT })}</p>` : ''}
-    <p style="margin-bottom:6px">${t('proFeatures').split(' · ').map((f) => `✓ ${esc(f)}`).join('<br>')}</p>
-    <p style="font-size:28px;font-weight:800;margin:14px 0"><span class="num">${PRO_PRICE_DT}</span> <small style="font-size:15px;color:var(--muted)">${t('perMonth')}</small></p>
-    <button class="btn btn-primary" data-go>${I.wa}${t('upgrade')}</button>`, (s) => {
+    <p style="margin-bottom:12px">${t('proFeatures').split(' · ').map((f) => `✓ ${esc(f)}`).join('<br>')}</p>
+    <div class="field"><label>${t('choosePlan')}</label><div class="seg" style="display:flex">
+      <button type="button" data-m="1" class="on" style="flex:1">${t('month1')} · <span class="num">${PRO_PRICE_DT}</span> ${t('cur')}</button>
+      <button type="button" data-m="12" style="flex:1">${t('months12')} · <span class="num">${PRO_YEAR_PRICE_DT}</span> ${t('cur')}</button></div>
+      <small style="color:var(--green);display:block;margin-top:6px" data-save hidden>🎁 ${t('save2m')}</small></div>
+    ${hasPay ? `
+      <div class="field"><label>${t('howToPay')}</label>
+        ${rib ? `<div style="font-weight:600;margin-top:4px">🏦 ${t('bankTransfer')}</div>
+          ${st.pay_name ? `<div style="color:var(--muted);font-size:14px">${t('accountName')}: <b style="color:var(--text)">${esc(st.pay_name)}</b></div>` : ''}
+          ${box('RIB', fmtRib(rib), rib.replace(/\s/g, ''))}` : ''}
+        ${d17 ? `<div style="font-weight:600;margin-top:14px">📱 D17</div>${box('D17', d17, d17.replace(/\s/g, ''))}` : ''}
+        <div style="margin-top:14px;font-size:14px">${t('reference')}</div>${box('Code', ref, ref)}
+        ${st.pay_note ? `<p style="color:var(--muted);font-size:13.5px;margin-top:10px">${esc(st.pay_note)}</p>` : ''}
+      </div>
+      <p style="color:var(--muted);font-size:13px;margin-bottom:12px">${t('activatedAfter')}</p>
+      <button class="btn btn-primary" data-go>${I.wa}${t('paidBtn')}</button>`
+    : `<p style="color:var(--muted);margin-bottom:12px">${t('payContact')}</p>
+       <button class="btn btn-primary" data-go>${I.wa}${t('upgrade')}</button>`}`, (s) => {
+    s.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => {
+      months = Number(b.dataset.m);
+      s.querySelectorAll('[data-m]').forEach((x) => x.classList.toggle('on', x === b));
+      s.querySelector('[data-save]').hidden = months !== 12;
+    }));
+    s.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = () => copyText(b.dataset.copy, b)));
     s.querySelector('[data-go]').onclick = () => {
       if (!SELLER_WHATSAPP) return toast(t('noSeller'));
-      window.open(waUrl(SELLER_WHATSAPP, t('upgradeMsg')(user?.email || 'demo', shopLabel())), '_blank', 'noopener');
+      const plan = months === 12 ? t('months12') : t('month1');
+      const msg = hasPay ? t('paidMsg')(plan, price(), ref, user?.email || 'demo', shopLabel())
+                         : t('upgradeMsg')(user?.email || 'demo', shopLabel()) + `\n${plan} · ${price()} ${t('cur')}\nCode: ${ref}`;
+      window.open(waUrl(SELLER_WHATSAPP, msg), '_blank', 'noopener');
     };
   });
 }

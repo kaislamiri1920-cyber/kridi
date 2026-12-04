@@ -69,6 +69,7 @@ const I = {
   logout: svg('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>'),
 };
 let tt; function toast(m) { const el = $('#toast'); el.textContent = m; el.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => el.classList.remove('show'), 2600); }
+const refCode = (id) => 'KR-' + String(id || '').replace(/-/g, '').slice(0, 6).toUpperCase();
 function normPhone(p) { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('00')) d = d.slice(2); if (d.length === 8) d = '216' + d; return d; }
 
 const backdrop = $('#sheetBackdrop'), sheet = $('#sheet');
@@ -77,7 +78,7 @@ function closeSheet() { backdrop.classList.remove('show'); }
 backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeSheet(); });
 
 // ---------------------------------------------------------------- state
-let sb, shops = [], payments = [], tab = 'shops', filter = 'all', query = '';
+let sb, shops = [], payments = [], settings = {}, tab = 'shops', filter = 'all', query = '';
 
 function planState(s) {
   if (s.plan !== 'pro') return { cls: 'free', label: 'Gratuit', active: false };
@@ -122,9 +123,11 @@ async function start() {
 }
 
 async function load() {
-  const [a, b] = await Promise.all([sb.rpc('admin_list_shops'), sb.rpc('admin_list_payments', { p_limit: 500 })]);
+  const [a, b, c] = await Promise.all([sb.rpc('admin_list_shops'), sb.rpc('admin_list_payments', { p_limit: 500 }),
+                                       sb.from('settings').select('key,value')]);
   if (a.error || b.error) { toast((a.error || b.error).message); return; }
   shops = a.data; payments = b.data;
+  settings = Object.fromEntries(((c && c.data) || []).map((r) => [r.key, r.value]));
   render();
 }
 
@@ -152,19 +155,20 @@ function render() {
     <div class="tabbar">
       <button class="chip ${tab === 'shops' ? 'on' : ''}" data-tab="shops">Magasins</button>
       <button class="chip ${tab === 'payments' ? 'on' : ''}" data-tab="payments">Paiements</button>
+      <button class="chip ${tab === 'settings' ? 'on' : ''}" data-tab="settings">Paramètres</button>
     </div>
     <div id="body"></div>`;
   $('#rf').onclick = () => load().then(() => toast('À jour'));
   $('#lo').onclick = async () => { await sb.auth.signOut(); renderLogin(); };
   app.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { tab = b.dataset.tab; render(); }));
-  tab === 'shops' ? renderShops() : renderPayments();
+  tab === 'shops' ? renderShops() : tab === 'payments' ? renderPayments() : renderSettings();
 }
 
 function renderShops() {
   const body = $('#body');
   body.innerHTML = `
     <div style="padding:0 14px">
-      <label class="searchbox">${I.search}<input id="q" type="search" placeholder="Nom, email ou téléphone…" value="${esc(query)}"></label>
+      <label class="searchbox">${I.search}<input id="q" type="search" placeholder="Nom, email, téléphone ou code KR-…" value="${esc(query)}"></label>
       <div class="chips" id="chips"></div>
     </div>
     <div id="list" style="padding:6px 0 40px"></div>`;
@@ -189,7 +193,7 @@ function list() {
     if (filter === 'pro' && !p.active) return false;
     if (filter === 'free' && p.active) return false;
     if (filter === 'soon' && !(p.soon || p.cls === 'expired')) return false;
-    return !q || [s.name, s.email, s.phone].some((v) => String(v || '').toLowerCase().includes(q));
+    return !q || [s.name, s.email, s.phone, refCode(s.shop_id)].some((v) => String(v || '').toLowerCase().includes(q));
   });
   const el = $('#list');
   if (!rows.length) { el.innerHTML = `<div class="empty">Aucun magasin</div>`; return; }
@@ -201,7 +205,7 @@ function list() {
         <div class="main"><div class="title">${esc(s.name || '(sans nom)')}</div><div class="sub">${esc(s.email)}${s.phone ? ' · ' + esc(s.phone) : ''}</div></div>
         <span class="badge ${p.cls}">${esc(p.label)}</span></div>
       <div class="meta-row">
-        <span>Clients <b>${s.customers}</b></span><span>Opérations <b>${s.tx_count}</b></span>
+        <span>Code <b class="num">${refCode(s.shop_id)}</b></span><span>Clients <b>${s.customers}</b></span><span>Opérations <b>${s.tx_count}</b></span>
         <span>Activité <b>${ago(s.last_tx || s.last_sign_in)}</b></span><span>Inscrit <b>${day(s.created_at)}</b></span>
         <span>Payé <b>${fmt(s.paid_total)} DT</b></span>
       </div>
@@ -272,6 +276,34 @@ function renderPayments() {
         <div class="main"><b>${esc(p.shop_name || '—')}</b><small>${day(p.created_at)} · ${esc(label[p.method] ?? p.method)}${p.method !== 'cancel' ? ` · ${p.months} mois → ${day(p.plan_until)}` : ''}${p.note ? ' · ' + esc(p.note) : ''}</small></div>
         <span class="amount ${p.method === 'cancel' ? 'owe' : 'ok'} num">${p.method === 'cancel' ? '—' : fmt(p.amount)}</span></div>`).join('')}</div>`
     : `<div class="empty">Aucun paiement enregistré</div>`;
+}
+
+
+function renderSettings() {
+  const f = (key, label, hint, ph) => `<div class="field"><label>${label} ${hint ? `<em>(${hint})</em>` : ''}</label>
+    <input class="input" data-k="${key}" value="${esc(settings[key] || '')}" placeholder="${esc(ph || '')}" maxlength="300" autocomplete="off"></div>`;
+  $('#body').innerHTML = `<div class="panel">
+    <h3>Où les magasins vous paient</h3>
+    <p style="color:var(--muted);font-size:13.5px;margin:-6px 0 14px">Visible uniquement par les magasins connectés, sur l'écran « Passer à Pro ». Laissez vide ce que vous n'utilisez pas.</p>
+    ${f('pay_name', 'Titulaire du compte', 'nom exact sur le RIB', 'NOM PRENOM')}
+    ${f('pay_rib', 'RIB', '20 chiffres', '03 305 0000000000000 00')}
+    ${f('pay_d17', 'Numéro D17', 'optionnel', '')}
+    ${f('pay_note', 'Note', 'optionnel — ex. « Envoyez la capture sur WhatsApp »', '')}
+    <button class="btn btn-primary" id="saveSet">Enregistrer</button></div>`;
+  $('#saveSet').onclick = async (e) => {
+    const vals = Object.fromEntries([...document.querySelectorAll('[data-k]')].map((i) => [i.dataset.k, i.value.trim()]));
+    const rib = vals.pay_rib.replace(/\s/g, '');
+    if (rib && !/^\d{20}$/.test(rib)) return toast('Le RIB doit contenir 20 chiffres');
+    if (rib) vals.pay_rib = rib;
+    e.target.disabled = true;
+    for (const [k, v] of Object.entries(vals)) {
+      if ((settings[k] || '') === v) continue;
+      const { error } = await sb.rpc('admin_set_setting', { p_key: k, p_value: v });
+      if (error) { e.target.disabled = false; return toast(error.message); }
+      settings[k] = v;
+    }
+    e.target.disabled = false; toast('Enregistré ✓');
+  };
 }
 
 // ---------------------------------------------------------------- boot

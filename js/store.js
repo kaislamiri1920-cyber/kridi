@@ -26,6 +26,7 @@ export class Store {
     this.customers = new Map();
     this.tx = new Map();
     this.queue = [];
+    this.settings = {};        // payment details shown on the upgrade screen
     this.status = 'idle';      // idle | syncing | offline | error
     this.lastError = '';
     this._listeners = new Set();
@@ -41,7 +42,7 @@ export class Store {
   // ------------------------------------------------------------ persistence
   load(userId) {
     this.userId = userId;
-    this.customers.clear(); this.tx.clear(); this.queue = []; this.shop = null;
+    this.customers.clear(); this.tx.clear(); this.queue = []; this.shop = null; this.settings = {};
     try {
       const raw = localStorage.getItem(this.key);
       if (raw) {
@@ -50,6 +51,7 @@ export class Store {
         (d.customers || []).forEach((c) => this.customers.set(c.id, c));
         (d.tx || []).forEach((x) => this.tx.set(x.id, x));
         this.queue = d.queue || [];
+        this.settings = d.settings || {};
       }
     } catch (e) { /* corrupted cache: start clean */ }
     if (this.demo && !this.shop) {
@@ -65,13 +67,14 @@ export class Store {
         customers: [...this.customers.values()],
         tx: [...this.tx.values()],
         queue: this.queue,
+        settings: this.settings,
       }));
     } catch (e) { /* storage full or blocked */ }
   }
 
   clearLocal() {
     try { localStorage.removeItem(this.key); } catch (e) {}
-    this.customers.clear(); this.tx.clear(); this.queue = []; this.shop = null;
+    this.customers.clear(); this.tx.clear(); this.queue = []; this.shop = null; this.settings = {};
   }
 
   // ------------------------------------------------------------ queries
@@ -242,6 +245,8 @@ export class Store {
     if (!shop) throw new Error('Shop not found for this account. Did you run supabase/schema.sql?');
     const customers = await this._fetchAll('customers', (q) => q.is('deleted_at', null).order('created_at'));
     const tx = await this._fetchAll('transactions', (q) => q.order('created_at'));
+    const st = await this.sb.from('settings').select('key,value');
+    if (!st.error) this.settings = Object.fromEntries((st.data || []).map((r) => [r.key, r.value]));
     if (this.queue.length) return; // new local changes arrived meanwhile: next sync will pull
     this.shop = shop;
     this.customers = new Map(customers.map((c) => [c.id, c]));
