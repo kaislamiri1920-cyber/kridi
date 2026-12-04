@@ -1,6 +1,8 @@
 // Kridi — service worker: makes the app open and work without internet.
-// Bump VERSION on every release so phones pick up the new files.
-const VERSION = 'kridi-v1.2.0';
+// Strategy: always try the network first (so updates show immediately),
+// and fall back to the saved copy only when offline.
+// Bump VERSION on every release.
+const VERSION = 'kridi-v1.2.1';
 const SHELL = [
   './', './index.html', './css/app.css',
   './js/app.js', './js/store.js', './js/i18n.js', './js/config.js',
@@ -8,7 +10,11 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(
+    caches.open(VERSION)
+      .then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', (e) => {
@@ -23,32 +29,31 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  // Never cache the database API — the app has its own offline queue.
+  // Never touch the database API — the app has its own offline queue.
   if (url.hostname.endsWith('supabase.co') || url.hostname.endsWith('supabase.in')) return;
 
   const sameOrigin = url.origin === self.location.origin;
   const cdn = url.hostname === 'cdn.jsdelivr.net';
   if (!sameOrigin && !cdn) return;
 
-  // Pages: network first (fresh version), fall back to cache when offline.
-  if (req.mode === 'navigate') {
-    e.respondWith(
-      fetch(req).then((res) => {
-        const copy = res.clone(); caches.open(VERSION).then((c) => c.put('./index.html', copy));
-        return res;
-      }).catch(() => caches.match('./index.html'))
-    );
+  // The CDN library is versioned and rarely changes: cache first.
+  if (cdn) {
+    e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => {
+      if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
+      return res;
+    })));
     return;
   }
 
-  // Files: cache first, refresh in the background.
+  // Our own files: network first, saved copy when offline.
   e.respondWith(
-    caches.match(req).then((hit) => {
-      const net = fetch(req).then((res) => {
-        if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
-        return res;
-      }).catch(() => hit);
-      return hit || net;
-    })
+    fetch(req, { cache: 'no-cache' }).then((res) => {
+      if (res.ok) {
+        const copy = res.clone();
+        const key = req.mode === 'navigate' ? './index.html' : req;
+        caches.open(VERSION).then((c) => c.put(key, copy));
+      }
+      return res;
+    }).catch(() => caches.match(req.mode === 'navigate' ? './index.html' : req, { ignoreSearch: true }))
   );
 });
