@@ -127,11 +127,11 @@ export class Store {
     this.sync();
   }
 
-  addCustomer({ name, phone }) {
+  addCustomer({ name, phone, credit_limit = null }) {
     if (!this.canAddCustomer()) throw new Error('FREE_LIMIT');
     const now = new Date().toISOString();
     const c = { id: uuid(), shop_id: this.shop.id, name: name.trim(), phone: (phone || '').trim(),
-                created_at: now, updated_at: now, deleted_at: null };
+                credit_limit: credit_limit, created_at: now, updated_at: now, deleted_at: null };
     this.customers.set(c.id, c);
     this._enqueue({ table: 'customers', op: 'upsert', row: c });
     return c;
@@ -158,6 +158,14 @@ export class Store {
     return x;
   }
 
+  updateTx(id, patch) {
+    const x = this.tx.get(id); if (!x) return;
+    if (patch.amount != null) patch.amount = r3(Number(patch.amount));
+    if (patch.note != null) patch.note = String(patch.note).trim();
+    Object.assign(x, patch);
+    this._enqueue({ table: 'transactions', op: 'upsert', row: { ...x } });
+  }
+
   deleteTx(id) {
     if (!this.tx.has(id)) return;
     this.tx.delete(id);
@@ -167,6 +175,15 @@ export class Store {
   updateShop(patch) {
     Object.assign(this.shop, patch);
     this._enqueue({ table: 'shops', op: 'update', id: this.shop.id, patch });
+  }
+
+  /** Permanently delete the signed-in account on the server, then local data. */
+  async deleteAccount() {
+    if (!this.demo) {
+      const { error } = await this.sb.rpc('delete_my_account');
+      if (error) throw error;
+    }
+    this.clearLocal();
   }
 
   /** Replace all data (restore from a backup file) — demo mode only */

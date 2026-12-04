@@ -18,4 +18,4 @@ export const PRO_PRICE_DT = 15;
 export const PRO_YEAR_PRICE_DT = 150;  // 12 months paid at once
 export const LATE_DAYS = 30;           // a customer is "late" if no payment for this many days
 
-export const APP_VERSION = '1.2.1';
+export const APP_VERSION = '2.0.0';

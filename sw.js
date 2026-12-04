@@ -2,11 +2,11 @@
 // Strategy: always try the network first (so updates show immediately),
 // and fall back to the saved copy only when offline.
 // Bump VERSION on every release.
-const VERSION = 'kridi-v1.2.1';
+const VERSION = 'kridi-v2.0.0';
 const SHELL = [
   './', './index.html', './css/app.css',
   './js/app.js', './js/store.js', './js/i18n.js', './js/config.js',
-  './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',
+  './privacy.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',
 ];
 
 self.addEventListener('install', (e) => {
@@ -33,10 +33,10 @@ self.addEventListener('fetch', (e) => {
   if (url.hostname.endsWith('supabase.co') || url.hostname.endsWith('supabase.in')) return;
 
   const sameOrigin = url.origin === self.location.origin;
-  const cdn = url.hostname === 'cdn.jsdelivr.net';
+  const cdn = url.hostname === 'cdn.jsdelivr.net' || url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
   if (!sameOrigin && !cdn) return;
 
-  // The CDN library is versioned and rarely changes: cache first.
+  // The CDN library and fonts rarely change: cache first.
   if (cdn) {
     e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => {
       if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
