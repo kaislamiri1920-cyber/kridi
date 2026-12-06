@@ -41,6 +41,7 @@ const I = {
   lock: svg('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
   shield: svg('<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>'),
   contact: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="10" r="3"/><path d="M7 18a5 5 0 0 1 10 0"/>'),
+  camera: svg('<path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="4"/>'),
   del: svg('<path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><path d="m18 9-6 6M12 9l6 6"/>'),
 };
 
@@ -333,7 +334,8 @@ function renderHome() {
     currentView = 'home';
     app.innerHTML = `
       <header class="topbar"><div class="logo-dot">ك</div>
-        <h1 id="shopTitle"></h1></header>
+        <h1 id="shopTitle"></h1>
+        <button class="icon-btn" data-action="scan" aria-label="${t('scanCarnet')}">${I.camera}</button></header>
       <div id="banner"></div>
       <div class="porch"><div class="door" id="door"></div></div>
       <div class="porch-wrap"><div class="threshold" id="threshold"></div></div>
@@ -393,7 +395,9 @@ function updateHome() {
 
   const list = $('#list');
   if (!all.length) {
-    list.innerHTML = `<div class="empty"><div class="ill">${I.users}</div><b>${t('noCustomers')}</b>${t('noCustomersHint')}</div>`;
+    list.innerHTML = `<div class="empty"><div class="ill">${I.users}</div><b>${t('noCustomers')}</b>${t('noCustomersHint')}
+      <button class="btn btn-brass" data-action="scan" style="width:auto;margin:18px auto 0;padding:12px 20px">${I.camera}${t('scanCarnet')}</button>
+      <div style="font-size:13px;margin-top:8px">${t('scanFreeLeft')}</div></div>`;
     return;
   }
   if (!rows.length) { list.innerHTML = `<div class="empty">${t('noResults')}</div>`; return; }
@@ -713,6 +717,7 @@ function renderSettings() {
 
     <div class="group-title">${t('dataTitle')}</div>
     <div class="group">
+      <button class="row" data-action="scan">${I.camera}<div class="main">${t('scanCarnet')}<small>${t('scanFreeLeft')}</small></div></button>
       <button class="row" data-action="backup">${I.download}<div class="main">${t('backup')}</div></button>
       <button class="row" data-action="restore">${I.upload}<div class="main">${t('restore')}</div></button>
     </div>
@@ -768,6 +773,131 @@ function deleteAccountSheet() {
         toast(/ADMIN_CANNOT/.test(err.message) ? t('adminNoDelete') : err.message);
       }
     };
+  });
+}
+
+
+// ------------------------------------------------------------------ SCAN the paper carnet (AI)
+const normName = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+
+async function compressImage(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => createImageBitmap(file));
+  const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(bmp.width * scale); cv.height = Math.round(bmp.height * scale);
+  cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+  const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.82));
+  const buf = new Uint8Array(await blob.arrayBuffer());
+  let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+async function scanErrorCode(error) {
+  try { const body = await error.context.json(); if (body?.error) return body.error; } catch (e) {}
+  return 'generic';
+}
+
+function scanIntro() {
+  if (store.demo || !sb) return toast(t('scanDemo'));
+  if (!navigator.onLine) return toast(t('scanNeedsNet'));
+  openSheet(`<div style="text-align:center">
+      <div class="empty" style="padding:6px 0 0"><div class="ill">${I.camera}</div></div>
+      <h2>${t('scanCarnet')}</h2>
+      <p style="color:var(--muted);margin:-6px 0 10px">${t('scanHint')}</p>
+      <p style="font-size:14px;margin-bottom:16px">💡 ${t('scanTips')}</p></div>
+    <button class="btn btn-brass" data-pick>${I.camera}${t('pickPhotos')}</button>
+    <p style="text-align:center;color:var(--muted);font-size:13px;margin-top:10px">${t('scanFreeLeft')}</p>`, (s) => {
+    s.querySelector('[data-pick]').onclick = () => $('#scanInput').click();
+  });
+}
+
+async function runScan(files) {
+  files = [...files].slice(0, 10);
+  if (!files.length) return;
+  const rows = new Map();
+  for (let i = 0; i < files.length; i++) {
+    openSheet(`<div style="text-align:center;padding:30px 0"><div class="splash" style="min-height:0"><img src="icons/icon-192.png" alt="" width="56" height="56"></div>
+      <p style="margin-top:16px">${t('scanning', { i: i + 1, n: files.length })}</p></div>`);
+    try {
+      const image = await compressImage(files[i]);
+      const { data, error } = await sb.functions.invoke('scan-ledger', { body: { image, mime: 'image/jpeg' } });
+      if (error) {
+        const code = await scanErrorCode(error);
+        closeSheet();
+        if (code === 'FREE_LIMIT') { showUpgrade(); toast(t('scanErr_FREE_LIMIT')); }
+        else { const m = t('scanErr_' + code); toast(m.startsWith('scanErr_') ? t('scanErr_generic') : m); }
+        if (!rows.size) return;
+        break;
+      }
+      for (const c of data.customers || []) {
+        const k = normName(c.name);
+        const prev = rows.get(k);
+        if (prev) { prev.balance = r3(prev.balance + c.balance); prev.confidence = prev.confidence === 'low' || c.confidence === 'low' ? 'low' : 'high'; if (!prev.phone) prev.phone = c.phone; }
+        else rows.set(k, { ...c });
+      }
+    } catch (e) {
+      console.warn('[kridi] scan', e); closeSheet(); toast(t('scanErr_generic'));
+      if (!rows.size) return;
+      break;
+    }
+  }
+  reviewScan([...rows.values()]);
+}
+
+function reviewScan(found) {
+  const existing = new Map(store.activeCustomers().map((c) => [normName(c.name), c]));
+  const rows = found.map((c) => ({ ...c, on: c.balance > 0, match: existing.get(normName(c.name)) || null }));
+  if (!rows.length) { openSheet(`<h2>${t('reviewTitle')}</h2><p class="desc">${t('nothingFound')}</p><button class="btn btn-brass" data-again>${I.camera}${t('pickPhotos')}</button>`, (s) => { s.querySelector('[data-again]').onclick = () => $('#scanInput').click(); }); return; }
+
+  const rowHTML = (r, i) => `<div class="scan-row ${r.confidence === 'low' ? 'low' : ''}" data-i="${i}">
+      <input type="checkbox" class="scan-on" ${r.on ? 'checked' : ''} aria-label="ok">
+      <div class="scan-fields">
+        <input class="input scan-name" value="${esc(r.name)}" placeholder="${t('name')}">
+        <div style="display:flex;gap:6px;margin-top:6px">
+          <input class="input ltr scan-amt" inputmode="decimal" value="${fmt(r.balance)}" style="flex:1">
+          <input class="input scan-phone" type="tel" inputmode="tel" value="${esc(r.phone || '')}" placeholder="${t('phone')}" style="flex:1.2">
+        </div>
+        ${r.match ? `<small class="scan-tag">${t('existsTag')}</small>` : ''}${r.note ? `<small style="color:var(--muted)"> ${esc(r.note)}</small>` : ''}
+      </div></div>`;
+
+  openSheet(`<h2>${t('reviewTitle')}</h2><p class="desc">${t('reviewHint')}</p>
+    <div id="scanRows">${rows.map(rowHTML).join('')}</div>
+    <button class="link" data-add>${I.plus} ${t('addRow')}</button>
+    <div class="btn-row"><button class="btn btn-ghost" data-close>${t('cancel')}</button>
+      <button class="btn btn-primary" data-save></button></div>`, (s) => {
+    const save = s.querySelector('[data-save]');
+    const read = () => s.querySelectorAll('.scan-row').forEach((el) => {
+      const r = rows[Number(el.dataset.i)];
+      r.on = el.querySelector('.scan-on').checked;
+      r.name = el.querySelector('.scan-name').value.trim();
+      r.balance = parseAmount(el.querySelector('.scan-amt').value);
+      r.phone = el.querySelector('.scan-phone').value.trim();
+      r.match = existing.get(normName(r.name)) || null;
+    });
+    const count = () => { read(); const n = rows.filter((r) => r.on && r.name).length; save.textContent = t('importBtn', { n }); save.disabled = !n; };
+    s.querySelector('#scanRows').addEventListener('input', count);
+    s.querySelector('#scanRows').addEventListener('change', count);
+    s.querySelector('[data-add]').onclick = () => {
+      read(); rows.push({ name: '', phone: '', balance: 0, confidence: 'high', note: '', on: true, match: null });
+      s.querySelector('#scanRows').insertAdjacentHTML('beforeend', rowHTML(rows[rows.length - 1], rows.length - 1)); count();
+    };
+    s.querySelector('[data-close]').onclick = closeSheet;
+    save.onclick = () => {
+      read();
+      let n = 0;
+      for (const r of rows) {
+        if (!r.on || !r.name) continue;
+        let c = r.match;
+        if (!c) {
+          try { c = store.addCustomer({ name: r.name, phone: r.phone }); }
+          catch (err) { if (err.message === 'FREE_LIMIT') { closeSheet(); toast(t('imported', { n })); showUpgrade(true); return; } throw err; }
+        } else if (r.phone && !c.phone) store.updateCustomer(c.id, { phone: r.phone });
+        if (r.balance > 0) store.addTx({ customer_id: c.id, type: 'credit', amount: r.balance, note: t('importNote') });
+        n++;
+      }
+      closeSheet(); toast(t('imported', { n })); location.hash = '#/'; currentView = ''; route();
+    };
+    count();
   });
 }
 
@@ -843,6 +973,7 @@ const actions = {
     if (navigator.share) navigator.share({ text }).catch(() => {}); else copyText(text).then(() => toast(t('copied')));
   },
   remindAll: () => remindAllSheet(),
+  scan: () => scanIntro(),
   sort: () => {
     const order = ['recent', 'amount', 'name'];
     sortMode = order[(order.indexOf(sortMode) + 1) % order.length];
@@ -873,6 +1004,8 @@ document.addEventListener('click', (e) => {
   const f = e.target.closest('[data-filter]');
   if (f) { filter = f.dataset.filter; updateHome(); }
 });
+
+$('#scanInput').addEventListener('change', (e) => { const f = e.target.files; runScan(f); e.target.value = ''; });
 
 $('#fileInput').addEventListener('change', (e) => {
   const file = e.target.files[0]; if (!file) return;

@@ -2,7 +2,7 @@
 // Strategy: always try the network first (so updates show immediately),
 // and fall back to the saved copy only when offline.
 // Bump VERSION on every release.
-const VERSION = 'kridi-v2.0.0';
+const VERSION = 'kridi-v2.1.0';
 const SHELL = [
   './', './index.html', './css/app.css',
   './js/app.js', './js/store.js', './js/i18n.js', './js/config.js',
