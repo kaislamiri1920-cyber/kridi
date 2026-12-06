@@ -102,7 +102,7 @@ async function callGemini(apiKey: string, model: string, mime: string, b64: stri
   console.log('gemini', model, res.status, `${Date.now() - t0}ms`);
   const text = await res.text();
   if (!res.ok) {
-    if (res.status === 400 && noThinking && /thinking/i.test(text)) return callGemini(apiKey, model, mime, b64, false);
+    if (res.status === 400 && noThinking) return callGemini(apiKey, model, mime, b64, false);   // some models refuse the thinking setting
     throw Object.assign(new Error(`Gemini ${res.status}: ${text.slice(0, 300)}`), { status: res.status });
   }
   const data = JSON.parse(text);
@@ -147,22 +147,37 @@ Deno.serve(async (req) => {
   console.log('quota ok, pro:', isPro);
   if (!allowed) return json({ error: isPro ? 'DAILY_LIMIT' : 'FREE_LIMIT' }, 429, origin);
 
-  // 4) Read the page — try the configured model, then fallbacks; retry briefly when Google is overloaded
-  const models = [...new Set([Deno.env.get('GEMINI_MODEL') || 'gemini-flash-latest', 'gemini-flash-latest', 'gemini-flash-lite-latest'])];
+  // 4) Read the page — configured model, then fallbacks, then whatever flash model Google lists
+  const tried = new Set<string>();
   let result: { customers?: Array<Record<string, unknown>> } | null = null;
   let lastErr: Error | null = null;
-  outer: for (const m of models) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try { result = await callGemini(apiKey, m, mime, b64); break outer; }
+  const tryModel = async (m: string) => {
+    if (tried.has(m)) return false; tried.add(m);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try { result = await callGemini(apiKey, m, mime, b64); return true; }
       catch (e) {
         lastErr = e as Error; console.error('gemini error', m, lastErr.message.slice(0, 200));
         const st = (e as { status?: number }).status;
-        if (st === 503 || st === 429 || st === 500) { if (attempt === 0) { await new Promise((r) => setTimeout(r, 2500)); continue; } }
-        if (st === 401 || st === 403) break outer;   // bad or blocked key: no point trying other models
-        break;                                        // next model
+        if (st === 401 || st === 403) throw e;                          // bad or blocked key
+        if ((st === 503 || st === 429 || st === 500) && attempt < 2) { await new Promise((r) => setTimeout(r, 2000 * (attempt + 1))); continue; }
+        return false;                                                   // try another model
       }
     }
-  }
+    return false;
+  };
+  try {
+    for (const m of [Deno.env.get('GEMINI_MODEL') || 'gemini-flash-latest', 'gemini-flash-latest', 'gemini-flash-lite-latest']) {
+      if (await tryModel(m)) break;
+    }
+    if (!result) {
+      const list = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': apiKey } }).then((r) => r.json()).catch(() => ({}));
+      const names: string[] = (list.models || [])
+        .filter((x: { name: string; supportedGenerationMethods?: string[] }) => x.supportedGenerationMethods?.includes('generateContent') && /flash/.test(x.name) && !/image|tts|audio|live|embed/.test(x.name))
+        .map((x: { name: string }) => x.name.replace(/^models\//, ''));
+      console.log('available flash models', names.slice(0, 8).join(','));
+      for (const m of names.slice(0, 3)) { if (await tryModel(m)) break; }
+    }
+  } catch (e) { lastErr = e as Error; }
   if (!result) {
     await admin.rpc('refund_scan_quota', { p_shop: shop.id });
     console.error('scan failed', lastErr?.message);
